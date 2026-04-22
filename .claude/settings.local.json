@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/spyre/.claude/projects/C--Users-spyre-github-caesar/memory//**)",
+      "Read(//c/Users/spyre/.claude/projects/C--Users-spyre-github-caesar/memory/**)",
+      "Bash(git -C /c/Users/spyre/github/caesar log --oneline --all)",
+      "Bash(go get *)"
+    ]
+  }
+}
