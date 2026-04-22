@@ -1,0 +1,44 @@
+default_agent = 'research'
+
+[gateway]
+base_url    = 'https://ai.salad.cloud/v1'
+api_key     = '$SALAD_API_KEY'
+auth_header = 'Salad-Api-Key'
+
+[context]
+max_tokens         = 32768
+compact_threshold  = 0.8
+keep_last_turns    = 4
+compact_with_model = 'qwen3.5-9b'
+
+[storage]
+# Leave empty to use the default OS data directory
+path = ''
+
+[search]
+provider        = 'tavily'
+api_key         = '$TAVILY_API_KEY'
+max_results     = 5
+enabled_default = true
+
+[ui]
+theme           = 'dark'
+render_markdown = true
+show_token_bar  = true
+show_cost       = false
+oneshot_agent   = 'quick'
+
+[agents.research]
+model          = 'qwen3.5-35b-a3b'
+temperature    = 0.3
+max_tool_calls = 3
+
+[agents.quick]
+model          = 'qwen3.5-9b'
+temperature    = 0.2
+max_tool_calls = 3
+
+[agents.planner]
+model          = 'qwen3.5-35b-a3b'
+temperature    = 0.4
+max_tool_calls = 3

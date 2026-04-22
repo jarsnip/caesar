@@ -1,0 +1,12 @@
+caesar
+caesar.exe
+
+*.db
+
+config.toml
+
+.claude/
+
+.vscode/
+.idea/
+*.DS_Store
