@@ -84,6 +84,13 @@ type Model struct {
 
 // Run builds the model and hands control to Bubble Tea.
 func Run(cfg *config.Config) error {
+	if cfg.Gateway.BaseURL == "" {
+		return fmt.Errorf("gateway.base_url is not set — run 'caesar --init' to scaffold a config")
+	}
+	if cfg.Gateway.APIKey == "" {
+		return fmt.Errorf("gateway.api_key / SALAD_API_KEY is not set — run 'caesar --init' or 'export SALAD_API_KEY=...'")
+	}
+
 	m, err := newModel(cfg)
 	if err != nil {
 		return err

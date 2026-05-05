@@ -1,16 +1,21 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
-	openai "github.com/sashabaranov/go-openai"
 	"github.com/pelletier/go-toml/v2"
+	openai "github.com/sashabaranov/go-openai"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/jarsnip/caesar/internal/agent"
 	"github.com/jarsnip/caesar/internal/config"
@@ -25,13 +30,14 @@ var version = "dev"
 
 func main() {
 	var (
-		configPath  string
-		printConfig bool
-		ping        bool
-		init_       bool
-		agentName   string
-		noSearch    bool
-		searchTest  string
+		configPath     string
+		printConfig    bool
+		ping           bool
+		init_          bool
+		nonInteractive bool
+		agentName      string
+		noSearch       bool
+		searchTest     string
 	)
 
 	root := &cobra.Command{
@@ -53,7 +59,7 @@ func main() {
 			}
 
 			if init_ {
-				return runInit(cfg, configPath)
+				return runInit(cfg, configPath, nonInteractive)
 			}
 
 			if printConfig {
@@ -86,6 +92,7 @@ func main() {
 	root.Flags().BoolVar(&printConfig, "print-config", false, "dump resolved config as TOML and exit")
 	root.Flags().BoolVar(&ping, "ping", false, "send a test prompt to the configured model and print the reply")
 	root.Flags().BoolVar(&init_, "init", false, "scaffold a default config.toml and exit (never overwrites)")
+	root.Flags().BoolVar(&nonInteractive, "non-interactive", false, "with --init, skip the prompt wizard and write a static template")
 	root.Flags().BoolP("version", "v", false, "print version and exit")
 	root.Flags().StringVarP(&agentName, "agent", "a", "", "agent to use for one-shot (research|quick|planner)")
 	root.Flags().BoolVarP(&noSearch, "no-search", "n", false, "disable web search for this one-shot")
@@ -151,8 +158,8 @@ func runOneShot(ctx context.Context, cfg *config.Config, prompt, agentFlag strin
 
 	// Build search provider and the web_search tool if search is enabled.
 	var (
-		wsTool    *tool.WebSearch
-		oaiTools  []openai.Tool
+		wsTool   *tool.WebSearch
+		oaiTools []openai.Tool
 	)
 	if !noSearch && cfg.Search.EnabledDefault && cfg.Search.APIKey != "" {
 		var provider search.Provider
@@ -361,7 +368,7 @@ func runSearchTest(ctx context.Context, cfg *config.Config, query string) error 
 
 // ─── --init ─────────────────────────────────────────────────────────────────
 
-func runInit(cfg *config.Config, explicitPath string) error {
+func runInit(cfg *config.Config, explicitPath string, nonInteractive bool) error {
 	path := explicitPath
 	if path == "" {
 		path = config.DefaultConfigFilePath()
@@ -371,10 +378,22 @@ func runInit(cfg *config.Config, explicitPath string) error {
 		return fmt.Errorf("config already exists at %s — remove it first to reinitialise", path)
 	}
 
+	interactive := !nonInteractive &&
+		term.IsTerminal(int(os.Stdin.Fd())) &&
+		term.IsTerminal(int(os.Stdout.Fd()))
+
+	if interactive {
+		if err := runInitWizard(cfg, path); err != nil {
+			return err
+		}
+	}
+	return writeConfig(cfg, path, !interactive)
+}
+
+func writeConfig(cfg *config.Config, path string, printGuidance bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create config dir: %w", err)
 	}
-
 	data, err := toml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
@@ -383,8 +402,162 @@ func runInit(cfg *config.Config, explicitPath string) error {
 		return fmt.Errorf("write config: %w", err)
 	}
 
-	fmt.Printf("config written to %s\n", path)
-	fmt.Println("Set SALAD_API_KEY and TAVILY_API_KEY, then run: caesar <prompt>")
+	if printGuidance {
+		fmt.Printf("config written to %s\n", path)
+		fmt.Println("Set SALAD_API_KEY (and optionally TAVILY_API_KEY), then run: caesar <prompt>")
+		return nil
+	}
+
+	fmt.Println()
+	fmt.Printf("Wrote %s\n", path)
+	fmt.Println("Try it:")
+	fmt.Println("  caesar               # launch the TUI")
+	fmt.Println(`  caesar "what is …"   # one-shot answer`)
+	return nil
+}
+
+// runInitWizard mutates cfg in place with answers from an interactive prompt.
+// It does not write the file; the caller does that via writeConfig.
+func runInitWizard(cfg *config.Config, path string) error {
+	in := bufio.NewReader(os.Stdin)
+
+	fmt.Println("Caesar setup")
+	fmt.Println("────────────")
+	fmt.Printf("Config will be written to: %s\n", path)
+	fmt.Println()
+
+	if err := promptSaladKey(in, cfg); err != nil {
+		return err
+	}
+	fmt.Println()
+	if err := promptTavilyKey(in, cfg); err != nil {
+		return err
+	}
+	fmt.Println()
+
+	// Run a connectivity check only when we have a real key, not a placeholder.
+	if cfg.Gateway.APIKey != "" && !strings.HasPrefix(cfg.Gateway.APIKey, "${") {
+		fmt.Print("Testing gateway connection… ")
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		err := pingGateway(ctx, cfg)
+		cancel()
+		if err != nil {
+			fmt.Printf("✗ (%v)\n", err)
+			fmt.Println("Saving config anyway. Re-test later with: caesar --ping")
+		} else {
+			fmt.Println("✓")
+		}
+	}
+	return nil
+}
+
+func promptSaladKey(in *bufio.Reader, cfg *config.Config) error {
+	env := os.Getenv("SALAD_API_KEY")
+	if env != "" {
+		fmt.Println("Detected $SALAD_API_KEY in your environment.")
+		fmt.Print("[Y] use it · [k] paste a different key · [e] keep ${SALAD_API_KEY} reference: ")
+		choice, err := readLine(in)
+		if err != nil {
+			return err
+		}
+		switch strings.ToLower(choice) {
+		case "", "y":
+			cfg.Gateway.APIKey = env
+		case "e":
+			cfg.Gateway.APIKey = "${SALAD_API_KEY}"
+		case "k":
+			fmt.Print("Paste SaladCloud API key: ")
+			k, err := readLine(in)
+			if err != nil {
+				return err
+			}
+			cfg.Gateway.APIKey = k
+		default:
+			cfg.Gateway.APIKey = env
+		}
+		return nil
+	}
+
+	fmt.Println("SaladCloud API key — get one at https://portal.salad.com/api-keys")
+	fmt.Print("Paste key, or press Enter to keep ${SALAD_API_KEY} placeholder: ")
+	k, err := readLine(in)
+	if err != nil {
+		return err
+	}
+	if k == "" {
+		cfg.Gateway.APIKey = "${SALAD_API_KEY}"
+	} else {
+		cfg.Gateway.APIKey = k
+	}
+	return nil
+}
+
+func promptTavilyKey(in *bufio.Reader, cfg *config.Config) error {
+	env := os.Getenv("TAVILY_API_KEY")
+	if env != "" {
+		fmt.Println("Detected $TAVILY_API_KEY (web search).")
+		fmt.Print("[Y] use it · [n] disable search · [e] keep ${TAVILY_API_KEY} reference: ")
+		choice, err := readLine(in)
+		if err != nil {
+			return err
+		}
+		switch strings.ToLower(choice) {
+		case "", "y":
+			cfg.Search.APIKey = env
+		case "e":
+			cfg.Search.APIKey = "${TAVILY_API_KEY}"
+		case "n":
+			cfg.Search.APIKey = ""
+			cfg.Search.EnabledDefault = false
+		default:
+			cfg.Search.APIKey = env
+		}
+		return nil
+	}
+
+	fmt.Println("Tavily API key for web search (optional) — get one at https://tavily.com")
+	fmt.Print("Paste key, type 'skip' to disable search, or Enter for ${TAVILY_API_KEY} placeholder: ")
+	k, err := readLine(in)
+	if err != nil {
+		return err
+	}
+	switch {
+	case strings.EqualFold(k, "skip"):
+		cfg.Search.APIKey = ""
+		cfg.Search.EnabledDefault = false
+	case k == "":
+		cfg.Search.APIKey = "${TAVILY_API_KEY}"
+	default:
+		cfg.Search.APIKey = k
+	}
+	return nil
+}
+
+func readLine(r *bufio.Reader) (string, error) {
+	line, err := r.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return strings.TrimSpace(line), nil
+}
+
+// pingGateway sends a short non-streaming-friendly probe to the configured
+// model and returns the first error encountered, or nil on success.
+func pingGateway(ctx context.Context, cfg *config.Config) error {
+	registry := agent.NewRegistry(cfg)
+	ag, ok := registry.Get(cfg.DefaultAgent)
+	if !ok {
+		return fmt.Errorf("default agent %q not found", cfg.DefaultAgent)
+	}
+	client := llm.New(cfg.Gateway.BaseURL, cfg.Gateway.AuthHeader, cfg.Gateway.APIKey)
+	ch := client.Chat(ctx, ag.Model, []llm.Message{
+		{Role: "user", Content: "ping"},
+	}, nil)
+	for ev := range ch {
+		if ev.Err != nil {
+			return ev.Err
+		}
+	}
 	return nil
 }
 

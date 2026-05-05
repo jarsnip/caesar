@@ -9,19 +9,20 @@
 
 Override with `--config <path>` or the `CAESAR_CONFIG` environment variable.
 
-Run `caesar --init` to scaffold the file with defaults.  
+Run `caesar --init` for the interactive setup wizard — it prompts for your SaladCloud / Tavily keys, runs a connectivity check, and writes the file. Add `--non-interactive` (or run with stdin redirected) to skip the prompts and write a static template instead.
+
 Run `caesar --print-config` to see the fully resolved config.
 
 ## Environment variables
 
-Any config value can reference an env var with `$VAR_NAME`:
+Any config value can reference an env var with `${VAR_NAME}`:
 
 ```toml
 [gateway]
-api_key = '$SALAD_API_KEY'
+api_key = '${SALAD_API_KEY}'
 
 [search]
-api_key = '$TAVILY_API_KEY'
+api_key = '${TAVILY_API_KEY}'
 ```
 
 ## Full reference
@@ -33,7 +34,7 @@ default_agent = 'research'
 [gateway]
 # SaladCloud AI Gateway endpoint
 base_url    = 'https://ai.salad.cloud/v1'
-api_key     = '$SALAD_API_KEY'
+api_key     = '${SALAD_API_KEY}'
 # HTTP header used to pass the key. Use 'Salad-Api-Key' for SaladCloud,
 # 'Authorization' for OpenAI-compatible endpoints.
 auth_header = 'Salad-Api-Key'
@@ -57,7 +58,7 @@ path = ''
 [search]
 # Search provider. Supported: tavily
 provider        = 'tavily'
-api_key         = '$TAVILY_API_KEY'
+api_key         = '${TAVILY_API_KEY}'
 max_results     = 5
 # Whether web search is on by default in the TUI and one-shot mode
 enabled_default = true
@@ -76,7 +77,7 @@ oneshot_agent   = 'quick'
 
 # Per-agent overrides — all fields optional
 [agents.research]
-model          = 'qwen3.5-35b-a3b'
+model          = 'qwen3.5-27b'
 temperature    = 0.3
 max_tool_calls = 3
 # system_prompt = 'Custom system prompt...'
@@ -87,7 +88,7 @@ temperature    = 0.2
 max_tool_calls = 3
 
 [agents.planner]
-model          = 'qwen3.5-35b-a3b'
+model          = 'qwen3.5-27b'
 temperature    = 0.4
 max_tool_calls = 3
 ```

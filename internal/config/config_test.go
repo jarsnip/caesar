@@ -26,8 +26,8 @@ func TestLoadDefaults_NoFile(t *testing.T) {
 	if !cfg.Search.EnabledDefault {
 		t.Error("Search.EnabledDefault = false, want true")
 	}
-	if cfg.Gateway.AuthHeader != "Authorization" {
-		t.Errorf("Gateway.AuthHeader = %q, want %q", cfg.Gateway.AuthHeader, "Authorization")
+	if cfg.Gateway.AuthHeader != "Salad-Api-Key" {
+		t.Errorf("Gateway.AuthHeader = %q, want %q", cfg.Gateway.AuthHeader, "Salad-Api-Key")
 	}
 	if cfg.UI.OneshotAgent != "quick" {
 		t.Errorf("UI.OneshotAgent = %q, want %q", cfg.UI.OneshotAgent, "quick")
@@ -95,17 +95,37 @@ api_key = "${MY_API_KEY}"
 
 func TestEnvVarInterpolation_UnsetVarKeptLiteral(t *testing.T) {
 	os.Unsetenv("DEFINITELY_NOT_SET_XYZ")
+	// base_url is a string field that goes through interpolation but is NOT
+	// subject to the API-key env fallback path, so we can observe the raw
+	// "leave it literal" behavior here.
 	toml := `
 [gateway]
-api_key = "${DEFINITELY_NOT_SET_XYZ}"
+base_url = "${DEFINITELY_NOT_SET_XYZ}"
 `
 	path := writeTempConfig(t, toml)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if cfg.Gateway.APIKey != "${DEFINITELY_NOT_SET_XYZ}" {
-		t.Errorf("Gateway.APIKey = %q, want literal placeholder", cfg.Gateway.APIKey)
+	if cfg.Gateway.BaseURL != "${DEFINITELY_NOT_SET_XYZ}" {
+		t.Errorf("Gateway.BaseURL = %q, want literal placeholder", cfg.Gateway.BaseURL)
+	}
+}
+
+func TestEnvFallback_UnresolvedPlaceholderTreatedAsEmpty(t *testing.T) {
+	t.Setenv("SALAD_API_KEY", "salad-fallback")
+	toml := `
+[gateway]
+api_key = "${SOME_UNSET_VAR}"
+`
+	path := writeTempConfig(t, toml)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Gateway.APIKey != "salad-fallback" {
+		t.Errorf("Gateway.APIKey = %q, want %q (placeholder should fall through to SALAD_API_KEY)",
+			cfg.Gateway.APIKey, "salad-fallback")
 	}
 }
 

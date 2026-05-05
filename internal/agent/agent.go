@@ -12,10 +12,17 @@ type Agent struct {
 }
 
 // builtins defines the default agent configurations.
+//
+// Models map to the SaladCloud AI Gateway catalog:
+//   - qwen3.5-35b-a3b   (MoE, fast)
+//   - qwen3.5-27b       (dense, strongest reasoning)
+//   - qwen3.5-9b        (small, cheap)
+//   - llama-3.1-8b-instruct
+//   - mistral-7b-0.3-instruct
 var builtins = map[string]*Agent{
 	"research": {
 		Name:         "research",
-		Model:        "qwen3.5-35b-a3b",
+		Model:        "qwen3.5-27b",
 		Temperature:  0.3,
 		SystemPrompt: promptResearch,
 		MaxToolCalls: 3,
@@ -29,7 +36,7 @@ var builtins = map[string]*Agent{
 	},
 	"planner": {
 		Name:         "planner",
-		Model:        "qwen3.5-35b-a3b",
+		Model:        "qwen3.5-27b",
 		Temperature:  0.4,
 		SystemPrompt: promptPlanner,
 		MaxToolCalls: 3,

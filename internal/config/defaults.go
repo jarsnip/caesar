@@ -2,7 +2,6 @@ package config
 
 import (
 	"path/filepath"
-	"runtime"
 )
 
 func defaults() *Config {
@@ -11,7 +10,7 @@ func defaults() *Config {
 		Gateway: GatewayConfig{
 			BaseURL:    "https://ai.salad.cloud/v1",
 			APIKey:     "${SALAD_API_KEY}",
-			AuthHeader: "Authorization",
+			AuthHeader: "Salad-Api-Key",
 		},
 		Context: ContextConfig{
 			MaxTokens:        32768,
@@ -29,7 +28,7 @@ func defaults() *Config {
 		},
 		Agents: map[string]AgentConfig{
 			"research": {
-				Model:        "qwen3.5-35b-a3b",
+				Model:        "qwen3.5-27b",
 				Temperature:  0.3,
 				MaxToolCalls: 3,
 			},
@@ -39,7 +38,7 @@ func defaults() *Config {
 				MaxToolCalls: 3,
 			},
 			"planner": {
-				Model:        "qwen3.5-35b-a3b",
+				Model:        "qwen3.5-27b",
 				Temperature:  0.4,
 				MaxToolCalls: 3,
 			},
@@ -55,9 +54,5 @@ func defaults() *Config {
 }
 
 func defaultStoragePath() string {
-	if runtime.GOOS == "windows" {
-		return filepath.Join(LocalDataDir(), "caesar", "sessions.db")
-	}
-	// XDG data home on Linux/macOS
-	return "~/.local/share/caesar/sessions.db"
+	return filepath.Join(LocalDataDir(), "caesar", "sessions.db")
 }

@@ -5,6 +5,8 @@ caesar.exe
 
 config.toml
 
+dist/
+
 .claude/
 
 .vscode/

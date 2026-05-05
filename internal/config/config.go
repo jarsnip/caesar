@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -104,16 +105,28 @@ func resolveConfigPath(explicit string) string {
 }
 
 func defaultConfigPath() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return "config.toml"
-	}
-	return filepath.Join(filepath.Dir(exe), "config.toml")
+	return filepath.Join(ConfigDir(), "caesar", "config.toml")
 }
 
 // DefaultConfigFilePath returns the platform default config file path.
 // Exported so callers (e.g. --init) can display or create it.
 func DefaultConfigFilePath() string { return defaultConfigPath() }
+
+// ConfigDir returns the platform-appropriate config directory.
+// Windows: %APPDATA% (AppData\Roaming)
+// Linux/macOS: $XDG_CONFIG_HOME or ~/.config
+func ConfigDir() string {
+	if runtime.GOOS == "windows" {
+		if base := os.Getenv("APPDATA"); base != "" {
+			return base
+		}
+		return filepath.Join(os.Getenv("USERPROFILE"), "AppData", "Roaming")
+	}
+	if base := os.Getenv("XDG_CONFIG_HOME"); base != "" {
+		return base
+	}
+	return filepath.Join(os.Getenv("HOME"), ".config")
+}
 
 // LocalDataDir returns the platform-appropriate local (non-roaming) data directory.
 // Used for storage (sessions DB), not config.
@@ -164,12 +177,23 @@ func expand(s string) string {
 }
 
 // applyEnvFallbacks fills in API keys from well-known env vars when the
-// config file left them empty.
+// config file left them empty. An unresolved ${VAR} placeholder (the env
+// var was not set during interpolation) is also treated as empty.
 func applyEnvFallbacks(cfg *Config) {
+	if isUnresolvedPlaceholder(cfg.Gateway.APIKey) {
+		cfg.Gateway.APIKey = ""
+	}
 	if cfg.Gateway.APIKey == "" {
 		cfg.Gateway.APIKey = os.Getenv("SALAD_API_KEY")
+	}
+	if isUnresolvedPlaceholder(cfg.Search.APIKey) {
+		cfg.Search.APIKey = ""
 	}
 	if cfg.Search.APIKey == "" {
 		cfg.Search.APIKey = os.Getenv("TAVILY_API_KEY")
 	}
+}
+
+func isUnresolvedPlaceholder(s string) bool {
+	return strings.HasPrefix(s, "${") && strings.HasSuffix(s, "}")
 }
